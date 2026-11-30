@@ -1,3 +1,26 @@
+import { AppShell } from './components/AppShell';
+import { SettingsModal } from './features/settings/SettingsModal';
+import { AppProvider, useApp } from './state/AppContext';
+import { TimerProvider } from './state/TimerContext';
+
+function MainTabs() {
+  const { activeTab } = useApp();
+  return (
+    <AppShell>
+      <div className="rounded-2xl border border-[#DFE7E2] bg-white p-6 dark:border-[#21352D] dark:bg-[#121E19]">
+        Đang tải module: <strong>{activeTab}</strong>
+      </div>
+      <SettingsModal />
+    </AppShell>
+  );
+}
+
 export default function App() {
-  return <div className="p-6 text-lg font-semibold">GymDay Tết 2027</div>;
+  return (
+    <AppProvider>
+      <TimerProvider>
+        <MainTabs />
+      </TimerProvider>
+    </AppProvider>
+  );
 }
