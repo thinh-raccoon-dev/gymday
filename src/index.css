@@ -1,0 +1,41 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Be Vietnam Pro", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --color-forest-50: #eef7f3;
+  --color-forest-100: #d5ece2;
+  --color-forest-200: #add9c7;
+  --color-forest-500: #1e825f;
+  --color-forest-600: #15694c;
+  --color-forest-700: #135d43;
+  --color-forest-800: #0f4834;
+  --color-forest-900: #0c3929;
+  --color-tet-50: #fef9ea;
+  --color-tet-100: #fdf0cc;
+  --color-tet-500: #d49424;
+  --color-tet-600: #b97d19;
+  --color-tet-700: #936112;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100dvh;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Safe area bottom padding helper for mobile bottom nav */
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
