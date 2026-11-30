@@ -1,5 +1,5 @@
 import { DEFAULT_GROCERY_STATE } from '../data/groceryDefaults';
-import { formatVnDate, isValidDateKey } from './dateUtils';
+import { diffDays, formatVnDate, isValidDateKey, WEEKDAY_ORDER } from './dateUtils';
 import {
   DEFAULT_CAMPAIGN_CELEBRATION,
   DEFAULT_CAMPAIGN_START,
@@ -13,7 +13,9 @@ import type {
   DateKey,
   GroceryState,
   MealDisciplineChecks,
+  MealSlotKey,
   UserProfile,
+  WeekdayKey,
 } from './types';
 
 export const STORAGE_KEY = 'gymday_tet2027_state_v1';
@@ -126,6 +128,53 @@ function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
+function isValidTimeHHMM(v: unknown): v is string {
+  if (typeof v !== 'string' || !/^\d{2}:\d{2}$/.test(v)) return false;
+  const [h, m] = v.split(':').map(Number);
+  return h >= 0 && h <= 23 && m >= 0 && m <= 59;
+}
+
+const VALID_SLOTS: MealSlotKey[] = ['breakfast', 'lunch', 'dinner', 'lateSnack'];
+
+function sanitizeMealPlanOverrides(
+  raw: unknown
+): AppState['mealPlanOverrides'] {
+  if (!isObject(raw)) return {};
+  const result: AppState['mealPlanOverrides'] = {};
+  for (const wd of WEEKDAY_ORDER) {
+    const entry = raw[wd];
+    if (!isObject(entry)) continue;
+    const cleanDay: Partial<Record<MealSlotKey, string>> = {};
+    for (const slot of VALID_SLOTS) {
+      if (typeof entry[slot] === 'string' && entry[slot].trim().length > 0) {
+        cleanDay[slot] = entry[slot].trim();
+      }
+    }
+    if (Object.keys(cleanDay).length > 0) {
+      result[wd as WeekdayKey] = cleanDay;
+    }
+  }
+  return result;
+}
+
+function sanitizeMealDisciplineByDate(
+  raw: unknown
+): Record<DateKey, MealDisciplineChecks> {
+  if (!isObject(raw)) return {};
+  const result: Record<DateKey, MealDisciplineChecks> = {};
+  for (const [key, val] of Object.entries(raw)) {
+    if (!isValidDateKey(key) || !isObject(val)) continue;
+    result[key] = {
+      enoughProtein: Boolean(val.enoughProtein),
+      correctOrder: Boolean(val.correctOrder),
+      lowOilNoSauce: Boolean(val.lowOilNoSauce),
+      noLeftoverMeat: Boolean(val.noLeftoverMeat),
+      stopBeforeSleep: Boolean(val.stopBeforeSleep),
+    };
+  }
+  return result;
+}
+
 function isFinitePositive(v: unknown, min = 0.01, max = 100000000): v is number {
   return typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
 }
@@ -191,6 +240,12 @@ export function parseBackupJson(raw: string): BackupParseResult {
     !isValidDateKey(campaign.celebrationDate)
   ) {
     return { ok: false, error: 'Tệp sao lưu thiếu hoặc sai định dạng ngày Chặng mục tiêu.' };
+  }
+  if (diffDays(campaign.startDate, campaign.celebrationDate) < 14) {
+    return {
+      ok: false,
+      error: 'Ngày đích Chặng mục tiêu phải cách Ngày bắt đầu ít nhất 14 ngày.',
+    };
   }
 
   if (!isObject(data.dailyLogs)) {
@@ -364,30 +419,40 @@ export function parseBackupJson(raw: string): BackupParseResult {
           typeof wk.durationMin === 'number' && Number.isFinite(wk.durationMin)
             ? Math.max(1, Math.round(wk.durationMin))
             : 15,
-        rounds: typeof wk.rounds === 'number' ? wk.rounds : undefined,
-        pushupReps: typeof wk.pushupReps === 'number' ? wk.pushupReps : undefined,
-        sitToStandReps: typeof wk.sitToStandReps === 'number' ? wk.sitToStandReps : undefined,
-        plankSeconds: typeof wk.plankSeconds === 'number' ? wk.plankSeconds : undefined,
+        rounds:
+          typeof wk.rounds === 'number' && Number.isFinite(wk.rounds) && wk.rounds > 0
+            ? Math.round(wk.rounds)
+            : undefined,
+        pushupReps:
+          typeof wk.pushupReps === 'number' && Number.isFinite(wk.pushupReps) && wk.pushupReps >= 0
+            ? Math.round(wk.pushupReps)
+            : undefined,
+        sitToStandReps:
+          typeof wk.sitToStandReps === 'number' &&
+          Number.isFinite(wk.sitToStandReps) &&
+          wk.sitToStandReps >= 0
+            ? Math.round(wk.sitToStandReps)
+            : undefined,
+        plankSeconds:
+          typeof wk.plankSeconds === 'number' && Number.isFinite(wk.plankSeconds) && wk.plankSeconds >= 0
+            ? Math.round(wk.plankSeconds)
+            : undefined,
         kneeFeeling:
           wk.kneeFeeling === 'mild_fatigue' || wk.kneeFeeling === 'sharp_pain' ? wk.kneeFeeling : 'ok',
         note: typeof wk.note === 'string' ? wk.note : undefined,
         createdAt: typeof wk.createdAt === 'string' ? wk.createdAt : new Date().toISOString(),
       })),
-    mealPlanOverrides: isObject(data.mealPlanOverrides)
-      ? (data.mealPlanOverrides as AppState['mealPlanOverrides'])
-      : {},
-    mealDisciplineByDate: isObject(data.mealDisciplineByDate)
-      ? (data.mealDisciplineByDate as AppState['mealDisciplineByDate'])
-      : {},
+    mealPlanOverrides: sanitizeMealPlanOverrides(data.mealPlanOverrides),
+    mealDisciplineByDate: sanitizeMealDisciplineByDate(data.mealDisciplineByDate),
     strictWeekendMode: Boolean(data.strictWeekendMode),
     grocery,
     schedulePrefs: {
       wakeTime:
-        schedulePrefsRaw && typeof schedulePrefsRaw.wakeTime === 'string'
+        schedulePrefsRaw && isValidTimeHHMM(schedulePrefsRaw.wakeTime)
           ? schedulePrefsRaw.wakeTime
           : '06:30',
       sleepTime:
-        schedulePrefsRaw && typeof schedulePrefsRaw.sleepTime === 'string'
+        schedulePrefsRaw && isValidTimeHHMM(schedulePrefsRaw.sleepTime)
           ? schedulePrefsRaw.sleepTime
           : '01:00',
     },

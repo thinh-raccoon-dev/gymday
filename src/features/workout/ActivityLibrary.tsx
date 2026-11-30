@@ -11,6 +11,7 @@ import { SectionCard } from '../../components/SectionCard';
 import { ACTIVITY_LIBRARY } from '../../data/activities';
 import { getYoutubeRecipeUrl } from '../../data/recipes';
 import { formatVnDate } from '../../domain/dateUtils';
+import { clampNumericDraft } from '../../domain/stateHelpers';
 import type { ActivityCategory, ActivityItem, KneeFeeling } from '../../domain/types';
 import { useApp } from '../../state/AppContext';
 
@@ -30,7 +31,7 @@ export function ActivityLibrary() {
   // Custom activity form
   const [showCustom, setShowCustom] = useState(false);
   const [customTitle, setCustomTitle] = useState('');
-  const [customMinutes, setCustomMinutes] = useState(20);
+  const [customMinutesDraft, setCustomMinutesDraft] = useState('20');
   const [customKnee, setCustomKnee] = useState<KneeFeeling>('ok');
   const [customNote, setCustomNote] = useState('');
 
@@ -53,16 +54,17 @@ export function ActivityLibrary() {
 
   const handleCustomSubmit = () => {
     if (!customTitle.trim()) return;
+    const durationMin = clampNumericDraft(customMinutesDraft, 5, 240, 20, true);
     addWorkoutLog({
       date: selectedDate,
       title: customTitle.trim(),
       category: 'custom',
-      durationMin: Math.max(5, customMinutes),
+      durationMin,
       kneeFeeling: customKnee,
       note: customNote.trim() || undefined,
     });
     setCustomTitle('');
-    setCustomMinutes(20);
+    setCustomMinutesDraft('20');
     setCustomKnee('ok');
     setCustomNote('');
     setShowCustom(false);
@@ -105,13 +107,18 @@ export function ActivityLibrary() {
                 />
               </label>
               <label className="space-y-1 text-xs">
-                <span>Thời lượng (phút)</span>
+                <span>Thời lượng (5–240 phút)</span>
                 <input
                   type="number"
                   min={5}
                   max={240}
-                  value={customMinutes}
-                  onChange={(e) => setCustomMinutes(Number(e.target.value) || 15)}
+                  value={customMinutesDraft}
+                  onChange={(e) => setCustomMinutesDraft(e.target.value)}
+                  onBlur={() =>
+                    setCustomMinutesDraft(
+                      String(clampNumericDraft(customMinutesDraft, 5, 240, 20, true))
+                    )
+                  }
                   className="tabular-nums w-full rounded-xl border border-[#C5E2D4] bg-white px-3 py-2 text-sm dark:border-[#24513F] dark:bg-[#142921]"
                 />
               </label>

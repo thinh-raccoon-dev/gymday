@@ -229,23 +229,28 @@ export function diagnoseCrossModuleHealth(
     });
   }
 
-  // 2. Blood pressure medical check
-  const hasBpLogged = state.healthLogs.some((h) => h.systolic && h.diastolic);
-  const highBpEntry = [...state.healthLogs]
-    .sort((a, b) => b.date.localeCompare(a.date))
-    .find((h) => (h.systolic ?? 0) >= 140 || (h.diastolic ?? 0) >= 90);
+  // 2. Blood pressure medical check (evaluate ONLY the latest BP reading for active danger)
+  const bpEntries = [...state.healthLogs]
+    .filter((h) => h.systolic !== undefined || h.diastolic !== undefined)
+    .sort((a, b) => b.date.localeCompare(a.date));
+  const latestBpEntry = bpEntries[0];
 
-  if (highBpEntry) {
+  if (
+    latestBpEntry &&
+    ((latestBpEntry.systolic ?? 0) >= 140 || (latestBpEntry.diastolic ?? 0) >= 90)
+  ) {
+    const sysLabel = latestBpEntry.systolic ?? '?';
+    const diaLabel = latestBpEntry.diastolic ?? '?';
     alerts.push({
       id: 'alert-bp-high',
       severity: 'danger',
       category: 'bp',
-      title: `Huyết áp ghi nhận cao (${highBpEntry.systolic}/${highBpEntry.diastolic} mmHg)`,
+      title: `Huyết áp gần nhất ở ngưỡng cao (${sysLabel}/${diaLabel} mmHg)`,
       detail:
         'Ngưỡng ≥ 140/90 mmHg cần lưu ý y tế: hãy ngồi nghỉ yên 5 phút rồi đo lại vào buổi sáng khác và trao đổi với bác sĩ. Giảm muối/nước dùng quán và TUYỆT ĐỐI không nín thở khi tập Plank.',
       actionTab: 'progress',
     });
-  } else if (!hasBpLogged && (state.profile.mildHeadache || metrics.currentBmi >= 30)) {
+  } else if (bpEntries.length === 0 && (state.profile.mildHeadache || metrics.currentBmi >= 30)) {
     alerts.push({
       id: 'alert-bp-reminder',
       severity: 'info',

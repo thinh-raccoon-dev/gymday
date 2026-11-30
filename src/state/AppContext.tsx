@@ -12,6 +12,7 @@ import { getLocalDateKey } from '../domain/dateUtils';
 import { createDemoState } from '../domain/demoData';
 import { computeMetrics, type ComputedMetrics } from '../domain/formulas';
 import { autoBalanceDayMenu } from '../domain/mealEngine';
+import { removeWorkoutFromState } from '../domain/stateHelpers';
 import {
   createCleanInitialState,
   createEmptyDailyLog,
@@ -466,10 +467,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const deleteWorkoutLog = useCallback((id: string) => {
-    setState((prev) => ({
-      ...prev,
-      workoutLogs: prev.workoutLogs.filter((w) => w.id !== id),
-    }));
+    setState((prev) => removeWorkoutFromState(prev, id));
   }, []);
 
   const updateProfile = useCallback((patch: Partial<UserProfile>) => {

@@ -44,6 +44,7 @@ export function DashboardTab() {
 
   const microBreak = useMicroBreakTimer();
   const checkInAnchorRef = useRef<HTMLDivElement | null>(null);
+  const dateInputRef = useRef<HTMLInputElement | null>(null);
 
   const todayCtx = getDayContext(todayKey, state.campaign);
   const selectedCtx = getDayContext(selectedDate, state.campaign);
@@ -102,33 +103,38 @@ export function DashboardTab() {
             </p>
           </div>
 
-          {/* Date Switcher */}
-          <div className="flex flex-wrap items-center gap-1.5 rounded-2xl bg-black/20 p-1.5 backdrop-blur-xs">
+          {/* Date Switcher — always single crisp row */}
+          <div className="flex shrink-0 flex-nowrap items-center gap-1 rounded-2xl bg-black/20 p-1.5 backdrop-blur-xs">
             <button
               type="button"
               onClick={() => setSelectedDate(addDays(selectedDate, -1))}
               aria-label="Ngày trước"
-              className="flex h-9 w-9 items-center justify-center rounded-xl text-white/90 hover:bg-white/15"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white/90 hover:bg-white/15"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
-            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-white/15 px-3 py-2 text-xs font-semibold text-white">
-              <Calendar className="h-3.5 w-3.5 text-[#F0BA49]" />
+            <div
+              onClick={() => dateInputRef.current?.showPicker?.()}
+              className="relative inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-white/15 px-3 py-2 text-xs font-semibold whitespace-nowrap text-white hover:bg-white/20"
+            >
+              <Calendar className="h-3.5 w-3.5 shrink-0 text-[#F0BA49]" />
               <span className="tabular-nums">
                 {selectedDate === todayKey ? `Hôm nay (${formatVnDate(selectedDate)})` : formatVnDate(selectedDate, true)}
               </span>
               <input
+                ref={dateInputRef}
                 type="date"
+                aria-label="Chọn ngày xem nhật ký"
                 value={selectedDate}
                 onChange={(e) => e.target.value && setSelectedDate(e.target.value)}
-                className="sr-only"
+                className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
               />
-            </label>
+            </div>
             <button
               type="button"
               onClick={() => setSelectedDate(addDays(selectedDate, 1))}
               aria-label="Ngày sau"
-              className="flex h-9 w-9 items-center justify-center rounded-xl text-white/90 hover:bg-white/15"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white/90 hover:bg-white/15"
             >
               <ChevronRight className="h-4 w-4" />
             </button>
@@ -136,9 +142,9 @@ export function DashboardTab() {
               <button
                 type="button"
                 onClick={() => setSelectedDate(todayKey)}
-                className="rounded-xl bg-[#F0BA49] px-2.5 py-2 text-xs font-bold text-[#1A1305] hover:bg-[#F5CC6C]"
+                className="shrink-0 whitespace-nowrap rounded-xl bg-[#F0BA49] px-2.5 py-2 text-xs font-bold text-[#1A1305] hover:bg-[#F5CC6C]"
               >
-                Về hôm nay
+                Hôm nay
               </button>
             )}
           </div>

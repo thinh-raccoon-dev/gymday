@@ -11,9 +11,10 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { useRef, useState, type ChangeEvent } from 'react';
-import { formatVnd, getLocalDateKey } from '../../domain/dateUtils';
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { diffDays, formatVnd, getLocalDateKey } from '../../domain/dateUtils';
 import { computeMetrics } from '../../domain/formulas';
+import { clampNumericDraft } from '../../domain/stateHelpers';
 import {
   DEFAULT_CAMPAIGN,
   exportDailyLogsCsv,
@@ -36,6 +37,14 @@ function downloadBlob(content: string, filename: string, mime: string): void {
   URL.revokeObjectURL(url);
 }
 
+interface ProfileDraft {
+  age: string;
+  heightCm: string;
+  startWeightKg: string;
+  targetWeightKg: string;
+  dailyBudgetVnd: string;
+}
+
 export function SettingsModal() {
   const {
     state,
@@ -54,8 +63,62 @@ export function SettingsModal() {
   const [importCandidate, setImportCandidate] = useState<BackupParseResult | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [campaignError, setCampaignError] = useState<string | null>(null);
+
+  const [draft, setDraft] = useState<ProfileDraft>({
+    age: String(state.profile.age),
+    heightCm: String(state.profile.heightCm),
+    startWeightKg: String(state.profile.startWeightKg),
+    targetWeightKg: String(state.profile.targetWeightKg),
+    dailyBudgetVnd: String(state.profile.dailyBudgetVnd),
+  });
+
+  // Sync draft whenever modal opens or underlying profile resets/imports
+  useEffect(() => {
+    if (isSettingsOpen) {
+      setDraft({
+        age: String(state.profile.age),
+        heightCm: String(state.profile.heightCm),
+        startWeightKg: String(state.profile.startWeightKg),
+        targetWeightKg: String(state.profile.targetWeightKg),
+        dailyBudgetVnd: String(state.profile.dailyBudgetVnd),
+      });
+      setCampaignError(null);
+    }
+  }, [
+    isSettingsOpen,
+    state.profile.age,
+    state.profile.heightCm,
+    state.profile.startWeightKg,
+    state.profile.targetWeightKg,
+    state.profile.dailyBudgetVnd,
+  ]);
 
   if (!isSettingsOpen) return null;
+
+  const commitField = (
+    field: keyof ProfileDraft,
+    min: number,
+    max: number,
+    integer: boolean
+  ) => {
+    const currentFallback = state.profile[field];
+    const clamped = clampNumericDraft(draft[field], min, max, currentFallback, integer);
+    updateProfile({ [field]: clamped });
+    setDraft((prev) => ({ ...prev, [field]: String(clamped) }));
+  };
+
+  const handleCampaignDateChange = (field: 'startDate' | 'celebrationDate', value: string) => {
+    if (!value) return;
+    const nextStart = field === 'startDate' ? value : state.campaign.startDate;
+    const nextEnd = field === 'celebrationDate' ? value : state.campaign.celebrationDate;
+    if (diffDays(nextStart, nextEnd) < 14) {
+      setCampaignError('Ngày đích phải cách Ngày bắt đầu ít nhất 14 ngày để chia đủ 4 giai đoạn.');
+      return;
+    }
+    setCampaignError(null);
+    updateCampaign({ [field]: value });
+  };
 
   const previewMetrics = computeMetrics(state.profile, latestWeightKg);
   const dateStamp = getLocalDateKey();
@@ -94,6 +157,12 @@ export function SettingsModal() {
     reader.onload = () => {
       const text = typeof reader.result === 'string' ? reader.result : '';
       setImportCandidate(parseBackupJson(text));
+    };
+    reader.onerror = () => {
+      setImportCandidate({
+        ok: false,
+        error: 'Không thể đọc tệp từ thiết bị. Vui lòng kiểm tra quyền truy cập tệp và thử lại.',
+      });
     };
     reader.readAsText(file, 'utf-8');
     e.target.value = '';
@@ -203,13 +272,14 @@ export function SettingsModal() {
               </label>
 
               <label className="space-y-1 text-xs">
-                <span className="font-medium text-[#51635B] dark:text-[#94AAA0]">Tuổi</span>
+                <span className="font-medium text-[#51635B] dark:text-[#94AAA0]">Tuổi (14–90)</span>
                 <input
                   type="number"
                   min={14}
                   max={90}
-                  value={state.profile.age}
-                  onChange={(e) => updateProfile({ age: Math.max(14, Number(e.target.value) || 22) })}
+                  value={draft.age}
+                  onChange={(e) => setDraft((p) => ({ ...p, age: e.target.value }))}
+                  onBlur={() => commitField('age', 14, 90, true)}
                   className="tabular-nums w-full rounded-xl border border-[#DFE7E2] bg-white px-3 py-2 text-sm dark:border-[#263C33] dark:bg-[#162620]"
                 />
               </label>
@@ -220,10 +290,9 @@ export function SettingsModal() {
                   type="number"
                   min={120}
                   max={220}
-                  value={state.profile.heightCm}
-                  onChange={(e) =>
-                    updateProfile({ heightCm: Math.max(120, Number(e.target.value) || 167) })
-                  }
+                  value={draft.heightCm}
+                  onChange={(e) => setDraft((p) => ({ ...p, heightCm: e.target.value }))}
+                  onBlur={() => commitField('heightCm', 120, 220, true)}
                   className="tabular-nums w-full rounded-xl border border-[#DFE7E2] bg-white px-3 py-2 text-sm dark:border-[#263C33] dark:bg-[#162620]"
                 />
               </label>
@@ -235,12 +304,9 @@ export function SettingsModal() {
                   step={0.1}
                   min={35}
                   max={250}
-                  value={state.profile.startWeightKg}
-                  onChange={(e) =>
-                    updateProfile({
-                      startWeightKg: Math.max(35, Number(e.target.value) || 115),
-                    })
-                  }
+                  value={draft.startWeightKg}
+                  onChange={(e) => setDraft((p) => ({ ...p, startWeightKg: e.target.value }))}
+                  onBlur={() => commitField('startWeightKg', 35, 250, false)}
                   className="tabular-nums w-full rounded-xl border border-[#DFE7E2] bg-white px-3 py-2 text-sm dark:border-[#263C33] dark:bg-[#162620]"
                 />
               </label>
@@ -252,12 +318,9 @@ export function SettingsModal() {
                   step={0.1}
                   min={35}
                   max={250}
-                  value={state.profile.targetWeightKg}
-                  onChange={(e) =>
-                    updateProfile({
-                      targetWeightKg: Math.max(35, Number(e.target.value) || 110),
-                    })
-                  }
+                  value={draft.targetWeightKg}
+                  onChange={(e) => setDraft((p) => ({ ...p, targetWeightKg: e.target.value }))}
+                  onBlur={() => commitField('targetWeightKg', 35, 250, false)}
                   className="tabular-nums w-full rounded-xl border border-[#DFE7E2] bg-white px-3 py-2 text-sm dark:border-[#263C33] dark:bg-[#162620]"
                 />
               </label>
@@ -271,18 +334,14 @@ export function SettingsModal() {
                   step={5000}
                   min={30000}
                   max={1000000}
-                  value={state.profile.dailyBudgetVnd}
-                  onChange={(e) =>
-                    updateProfile({
-                      dailyBudgetVnd: Math.max(30000, Number(e.target.value) || 90000),
-                    })
-                  }
+                  value={draft.dailyBudgetVnd}
+                  onChange={(e) => setDraft((p) => ({ ...p, dailyBudgetVnd: e.target.value }))}
+                  onBlur={() => commitField('dailyBudgetVnd', 30000, 1000000, true)}
                   className="tabular-nums w-full rounded-xl border border-[#DFE7E2] bg-white px-3 py-2 text-sm dark:border-[#263C33] dark:bg-[#162620]"
                 />
               </label>
             </div>
 
-            {/* Context checkboxes */}
             <div className="flex flex-wrap gap-2 pt-1">
               <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-[#DFE7E2] px-3 py-2 text-xs dark:border-[#263C33]">
                 <input
@@ -313,7 +372,6 @@ export function SettingsModal() {
               </label>
             </div>
 
-            {/* Live Formula Preview */}
             <div className="rounded-2xl border border-[#C5E2D4] bg-[#EEF7F3] p-3.5 dark:border-[#1E4738] dark:bg-[#10261E]">
               <div className="mb-2 text-xs font-semibold text-[#135D43] dark:text-[#6EE7B7]">
                 Chỉ số tự tính theo công thức Mifflin-St Jeor (tham khảo, không cần đếm calo hằng ngày)
@@ -351,7 +409,10 @@ export function SettingsModal() {
               </h3>
               <button
                 type="button"
-                onClick={() => updateCampaign(DEFAULT_CAMPAIGN)}
+                onClick={() => {
+                  setCampaignError(null);
+                  updateCampaign(DEFAULT_CAMPAIGN);
+                }}
                 className="inline-flex items-center gap-1 text-xs font-medium text-[#135D43] hover:underline dark:text-[#34D399]"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
@@ -373,7 +434,7 @@ export function SettingsModal() {
                 <input
                   type="date"
                   value={state.campaign.startDate}
-                  onChange={(e) => e.target.value && updateCampaign({ startDate: e.target.value })}
+                  onChange={(e) => handleCampaignDateChange('startDate', e.target.value)}
                   className="tabular-nums w-full rounded-xl border border-[#DFE7E2] bg-white px-3 py-2 text-sm dark:border-[#263C33] dark:bg-[#162620]"
                 />
               </label>
@@ -382,9 +443,7 @@ export function SettingsModal() {
                 <input
                   type="date"
                   value={state.campaign.celebrationDate}
-                  onChange={(e) =>
-                    e.target.value && updateCampaign({ celebrationDate: e.target.value })
-                  }
+                  onChange={(e) => handleCampaignDateChange('celebrationDate', e.target.value)}
                   className="tabular-nums w-full rounded-xl border border-[#DFE7E2] bg-white px-3 py-2 text-sm dark:border-[#263C33] dark:bg-[#162620]"
                 />
               </label>
@@ -392,6 +451,11 @@ export function SettingsModal() {
                 Trần ăn: {formatVnd(state.profile.dailyBudgetVnd)}/ngày
               </div>
             </div>
+            {campaignError && (
+              <div className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs text-[#991B1B] dark:border-[#5C2024] dark:bg-[#2A1315] dark:text-[#FCA5A5]">
+                {campaignError}
+              </div>
+            )}
           </div>
 
           {/* Section 4: Backup & Restore */}

@@ -10,15 +10,12 @@ import {
   ShieldAlert,
   Timer,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { SectionCard } from '../../components/SectionCard';
 import { CALISTHENICS_CIRCUIT } from '../../data/activities';
 import { getDayContext } from '../../domain/timeline';
-import type { KneeFeeling } from '../../domain/types';
 import { useApp } from '../../state/AppContext';
-import { playGentleChime } from '../../utils/sound';
-
-type RunnerPhase = 'setup' | 'warmup' | 'exercise' | 'rest' | 'cooldown' | 'complete';
+import { useMicroBreakTimer } from '../../state/TimerContext';
 
 function formatSec(sec: number): string {
   const m = Math.floor(sec / 60);
@@ -27,122 +24,117 @@ function formatSec(sec: number): string {
 }
 
 export function CalisthenicsRunner() {
-  const { state, selectedDate, addWorkoutLog } = useApp();
+  const { state, todayKey, selectedDate, addWorkoutLog } = useApp();
+  const {
+    workoutSession,
+    updateWorkoutSession,
+    startWorkoutCountdown,
+    pauseWorkoutCountdown,
+    resumeWorkoutCountdown,
+    resetWorkoutSession,
+  } = useMicroBreakTimer();
+
   const dayCtx = getDayContext(selectedDate, state.campaign);
-
-  const [targetRounds, setTargetRounds] = useState<2 | 3>(dayCtx.recommendedRounds);
-  const [restSeconds, setRestSeconds] = useState<number>(50);
-  const [plankSecondsPerSet, setPlankSecondsPerSet] = useState<number>(25);
-
-  const [phase, setPhase] = useState<RunnerPhase>('setup');
-  const [currentRound, setCurrentRound] = useState(1);
-  const [exerciseIdx, setExerciseIdx] = useState(0);
-  const [currentReps, setCurrentReps] = useState(12);
-
-  // Totals accumulated during session
-  const [totalPushups, setTotalPushups] = useState(0);
-  const [totalSitToStand, setTotalSitToStand] = useState(0);
-  const [totalPlankSec, setTotalPlankSec] = useState(0);
-  const [kneeFeeling, setKneeFeeling] = useState<KneeFeeling>('ok');
-  const [sessionNote, setSessionNote] = useState('');
   const [savedFeedback, setSavedFeedback] = useState(false);
 
-  // Timestamp-based countdown for warmup, plank, rest, cooldown
-  const [timerSec, setTimerSec] = useState(0);
-  const [timerRunning, setTimerRunning] = useState(false);
-  const endTimeRef = useRef<number | null>(null);
-  const startClockRef = useRef<number | null>(null);
+  // Sync recommended rounds while idle in setup whenever demo mode / date phase changes
+  useEffect(() => {
+    if (workoutSession.phase === 'setup') {
+      updateWorkoutSession((prev) =>
+        prev.phase === 'setup' && prev.targetRounds !== dayCtx.recommendedRounds
+          ? { ...prev, targetRounds: dayCtx.recommendedRounds }
+          : prev
+      );
+    }
+  }, [todayKey, state.isDemoData, dayCtx.recommendedRounds, workoutSession.phase, updateWorkoutSession]);
+
+  const {
+    phase,
+    targetRounds,
+    restSeconds,
+    plankSecondsPerSet,
+    currentRound,
+    exerciseIdx,
+    currentReps,
+    totalPushups,
+    totalSitToStand,
+    totalPlankSec,
+    kneeFeeling,
+    sessionNote,
+    timerRunning,
+    remainingSec: timerSec,
+    startedAtMs,
+  } = workoutSession;
 
   const currentExercise = CALISTHENICS_CIRCUIT[exerciseIdx];
 
-  const startCountdown = (seconds: number) => {
-    setTimerSec(seconds);
-    endTimeRef.current = Date.now() + seconds * 1000;
-    setTimerRunning(true);
-  };
-
-  const pauseCountdown = () => {
-    if (endTimeRef.current) {
-      const rem = Math.max(0, Math.ceil((endTimeRef.current - Date.now()) / 1000));
-      setTimerSec(rem);
-    }
-    endTimeRef.current = null;
-    setTimerRunning(false);
-  };
-
-  const resumeCountdown = () => {
-    if (timerSec <= 0) return;
-    endTimeRef.current = Date.now() + timerSec * 1000;
-    setTimerRunning(true);
-  };
-
-  useEffect(() => {
-    if (!timerRunning) return;
-    const id = window.setInterval(() => {
-      if (!endTimeRef.current) return;
-      const rem = Math.ceil((endTimeRef.current - Date.now()) / 1000);
-      if (rem <= 0) {
-        setTimerSec(0);
-        setTimerRunning(false);
-        endTimeRef.current = null;
-        playGentleChime();
-      } else {
-        setTimerSec(rem);
-      }
-    }, 250);
-    return () => window.clearInterval(id);
-  }, [timerRunning]);
-
   const beginSession = () => {
     setSavedFeedback(false);
-    setCurrentRound(1);
-    setExerciseIdx(0);
-    setTotalPushups(0);
-    setTotalSitToStand(0);
-    setTotalPlankSec(0);
-    setKneeFeeling('ok');
-    setSessionNote('');
-    startClockRef.current = Date.now();
-    setPhase('warmup');
-    startCountdown(180); // 3m warmup
+    startWorkoutCountdown(180, {
+      phase: 'warmup',
+      currentRound: 1,
+      exerciseIdx: 0,
+      currentReps: CALISTHENICS_CIRCUIT[0].defaultReps ?? 12,
+      totalPushups: 0,
+      totalSitToStand: 0,
+      totalPlankSec: 0,
+      kneeFeeling: 'ok',
+      sessionNote: '',
+      startedAtMs: Date.now(),
+    });
   };
 
   const enterExercise = (roundNum: number, idx: number) => {
     const ex = CALISTHENICS_CIRCUIT[idx];
-    setCurrentRound(roundNum);
-    setExerciseIdx(idx);
-    setPhase('exercise');
     if (ex.mode === 'timer') {
-      startCountdown(plankSecondsPerSet);
+      startWorkoutCountdown(plankSecondsPerSet, {
+        phase: 'exercise',
+        currentRound: roundNum,
+        exerciseIdx: idx,
+      });
     } else {
-      setTimerRunning(false);
-      endTimeRef.current = null;
-      setCurrentReps(ex.defaultReps ?? 12);
+      updateWorkoutSession({
+        phase: 'exercise',
+        currentRound: roundNum,
+        exerciseIdx: idx,
+        currentReps: ex.defaultReps ?? 12,
+        timerRunning: false,
+        endTimeMs: null,
+        remainingSec: 0,
+      });
     }
   };
 
   const finishCurrentExercise = () => {
     const ex = CALISTHENICS_CIRCUIT[exerciseIdx];
-    if (ex.trackField === 'pushupReps') {
-      setTotalPushups((p) => p + currentReps);
-    } else if (ex.trackField === 'sitToStandReps') {
-      setTotalSitToStand((p) => p + currentReps);
-    } else if (ex.trackField === 'plankSeconds') {
-      const elapsedPlank = Math.max(5, plankSecondsPerSet - timerSec);
-      setTotalPlankSec((p) => p + (timerSec === 0 ? plankSecondsPerSet : elapsedPlank));
-    }
+    const addPushup = ex.trackField === 'pushupReps' ? currentReps : 0;
+    const addSit = ex.trackField === 'sitToStandReps' ? currentReps : 0;
+    const addPlank =
+      ex.trackField === 'plankSeconds'
+        ? timerSec === 0
+          ? plankSecondsPerSet
+          : Math.max(5, plankSecondsPerSet - timerSec)
+        : 0;
 
     const isLastExInRound = exerciseIdx === CALISTHENICS_CIRCUIT.length - 1;
     const isLastRound = currentRound >= targetRounds;
 
     if (isLastExInRound && isLastRound) {
-      setPhase('cooldown');
-      startCountdown(120); // 2m cooldown
+      startWorkoutCountdown(120, {
+        phase: 'cooldown',
+        totalPushups: totalPushups + addPushup,
+        totalSitToStand: totalSitToStand + addSit,
+        totalPlankSec: totalPlankSec + addPlank,
+      });
       return;
     }
 
-    setPhase('rest');
-    startCountdown(restSeconds);
+    startWorkoutCountdown(restSeconds, {
+      phase: 'rest',
+      totalPushups: totalPushups + addPushup,
+      totalSitToStand: totalSitToStand + addSit,
+      totalPlankSec: totalPlankSec + addPlank,
+    });
   };
 
   const advanceAfterRest = () => {
@@ -155,8 +147,8 @@ export function CalisthenicsRunner() {
   };
 
   const handleSaveWorkout = () => {
-    const elapsedMin = startClockRef.current
-      ? Math.max(10, Math.min(45, Math.round((Date.now() - startClockRef.current) / 60000)))
+    const elapsedMin = startedAtMs
+      ? Math.max(10, Math.min(45, Math.round((Date.now() - startedAtMs) / 60000)))
       : 15;
     addWorkoutLog({
       date: selectedDate,
@@ -171,22 +163,19 @@ export function CalisthenicsRunner() {
       note: sessionNote.trim() || undefined,
     });
     setSavedFeedback(true);
-    setPhase('setup');
+    resetWorkoutSession(dayCtx.recommendedRounds);
   };
 
   return (
     <SectionCard
       title="Chế Độ Tập Calisthenics Hạ Cấp Độ 15 Phút (Có Đồng Hồ Dẫn Đường)"
-      subtitle={`Khởi động 3p → Mạch 5 bài êm khớp (${targetRounds} vòng, nghỉ ${restSeconds}s) → Giãn cơ 2p`}
+      subtitle={`Khởi động 3p → Mạch 5 bài êm khớp (${targetRounds} vòng, nghỉ ${restSeconds}s) → Giãn cơ 2p · Giữ nguyên đồng hồ khi chuyển tab`}
       tone="emerald"
       action={
         phase !== 'setup' && (
           <button
             type="button"
-            onClick={() => {
-              pauseCountdown();
-              setPhase('setup');
-            }}
+            onClick={() => resetWorkoutSession(dayCtx.recommendedRounds)}
             className="inline-flex items-center gap-1 rounded-xl border border-[#B7DFCE] bg-white px-3 py-1.5 text-xs font-semibold text-[#135D43] dark:border-[#24513F] dark:bg-[#132920] dark:text-[#6EE7B7]"
           >
             <RotateCcw className="h-3.5 w-3.5" />
@@ -204,7 +193,6 @@ export function CalisthenicsRunner() {
 
       {phase === 'setup' && (
         <div className="space-y-4">
-          {/* Config pills */}
           <div className="grid grid-cols-1 gap-3 rounded-2xl bg-white/90 p-4 dark:bg-[#12221B] sm:grid-cols-3">
             <div>
               <span className="block text-xs font-medium text-[#51635B] dark:text-[#94AAA0]">
@@ -215,7 +203,7 @@ export function CalisthenicsRunner() {
                   <button
                     key={r}
                     type="button"
-                    onClick={() => setTargetRounds(r)}
+                    onClick={() => updateWorkoutSession({ targetRounds: r })}
                     className={`rounded-xl px-3.5 py-2 text-xs font-bold ${
                       targetRounds === r
                         ? 'bg-[#135D43] text-white dark:bg-[#2BB682] dark:text-[#082218]'
@@ -237,7 +225,7 @@ export function CalisthenicsRunner() {
                   <button
                     key={s}
                     type="button"
-                    onClick={() => setRestSeconds(s)}
+                    onClick={() => updateWorkoutSession({ restSeconds: s })}
                     className={`tabular-nums rounded-xl px-3 py-2 text-xs font-bold ${
                       restSeconds === s
                         ? 'bg-[#135D43] text-white dark:bg-[#2BB682] dark:text-[#082218]'
@@ -259,7 +247,7 @@ export function CalisthenicsRunner() {
                   <button
                     key={s}
                     type="button"
-                    onClick={() => setPlankSecondsPerSet(s)}
+                    onClick={() => updateWorkoutSession({ plankSecondsPerSet: s })}
                     className={`tabular-nums rounded-xl px-3 py-2 text-xs font-bold ${
                       plankSecondsPerSet === s
                         ? 'bg-[#135D43] text-white dark:bg-[#2BB682] dark:text-[#082218]'
@@ -273,7 +261,6 @@ export function CalisthenicsRunner() {
             </div>
           </div>
 
-          {/* 5 Exercises Preview */}
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-5">
             {CALISTHENICS_CIRCUIT.map((ex) => (
               <div
@@ -310,7 +297,6 @@ export function CalisthenicsRunner() {
         </div>
       )}
 
-      {/* WARMUP OR COOLDOWN STAGE */}
       {(phase === 'warmup' || phase === 'cooldown') && (
         <div className="rounded-2xl bg-white p-5 text-center dark:bg-[#12221B]">
           <span className="rounded-full bg-[#FEF9EA] px-3 py-1 text-xs font-bold text-[#936112] dark:bg-[#2B2312] dark:text-[#F8D98A]">
@@ -328,7 +314,7 @@ export function CalisthenicsRunner() {
             {timerRunning ? (
               <button
                 type="button"
-                onClick={pauseCountdown}
+                onClick={pauseWorkoutCountdown}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-[#DFE7E2] px-4 py-2 text-xs font-semibold dark:border-[#263C33]"
               >
                 <Pause className="h-4 w-4" /> Tạm dừng
@@ -336,7 +322,7 @@ export function CalisthenicsRunner() {
             ) : (
               <button
                 type="button"
-                onClick={resumeCountdown}
+                onClick={resumeWorkoutCountdown}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-[#DFE7E2] px-4 py-2 text-xs font-semibold dark:border-[#263C33]"
               >
                 <Play className="h-4 w-4" /> Tiếp tục
@@ -345,9 +331,9 @@ export function CalisthenicsRunner() {
             <button
               type="button"
               onClick={() => {
-                pauseCountdown();
+                pauseWorkoutCountdown();
                 if (phase === 'warmup') enterExercise(1, 0);
-                else setPhase('complete');
+                else updateWorkoutSession({ phase: 'complete' });
               }}
               className="inline-flex items-center gap-1.5 rounded-xl bg-[#135D43] px-5 py-2 text-xs font-bold text-white dark:bg-[#2BB682] dark:text-[#082218]"
             >
@@ -358,7 +344,6 @@ export function CalisthenicsRunner() {
         </div>
       )}
 
-      {/* ACTIVE EXERCISE STAGE */}
       {phase === 'exercise' && currentExercise && (
         <div className="rounded-2xl bg-white p-5 dark:bg-[#12221B]">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -389,7 +374,7 @@ export function CalisthenicsRunner() {
                 {timerRunning ? (
                   <button
                     type="button"
-                    onClick={pauseCountdown}
+                    onClick={pauseWorkoutCountdown}
                     className="inline-flex items-center gap-1.5 rounded-xl border border-[#DFE7E2] px-4 py-2.5 text-xs font-semibold dark:border-[#263C33]"
                   >
                     <Pause className="h-4 w-4" /> Tạm dừng
@@ -397,7 +382,7 @@ export function CalisthenicsRunner() {
                 ) : (
                   <button
                     type="button"
-                    onClick={resumeCountdown}
+                    onClick={resumeWorkoutCountdown}
                     className="inline-flex items-center gap-1.5 rounded-xl border border-[#DFE7E2] px-4 py-2.5 text-xs font-semibold dark:border-[#263C33]"
                   >
                     <Play className="h-4 w-4" /> Tiếp tục
@@ -406,7 +391,7 @@ export function CalisthenicsRunner() {
                 <button
                   type="button"
                   onClick={() => {
-                    pauseCountdown();
+                    pauseWorkoutCountdown();
                     finishCurrentExercise();
                   }}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-[#135D43] px-5 py-2.5 text-xs font-bold text-white dark:bg-[#2BB682] dark:text-[#082218]"
@@ -425,7 +410,9 @@ export function CalisthenicsRunner() {
                 <div className="mt-2 flex items-center gap-3">
                   <button
                     type="button"
-                    onClick={() => setCurrentReps((r) => Math.max(1, r - 1))}
+                    onClick={() =>
+                      updateWorkoutSession({ currentReps: Math.max(1, currentReps - 1) })
+                    }
                     className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#DFE7E2] bg-white dark:border-[#263C33] dark:bg-[#121E19]"
                   >
                     <Minus className="h-4 w-4" />
@@ -435,7 +422,9 @@ export function CalisthenicsRunner() {
                   </span>
                   <button
                     type="button"
-                    onClick={() => setCurrentReps((r) => Math.min(50, r + 1))}
+                    onClick={() =>
+                      updateWorkoutSession({ currentReps: Math.min(50, currentReps + 1) })
+                    }
                     className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#DFE7E2] bg-white dark:border-[#263C33] dark:bg-[#121E19]"
                   >
                     <Plus className="h-4 w-4" />
@@ -456,7 +445,6 @@ export function CalisthenicsRunner() {
         </div>
       )}
 
-      {/* REST STAGE */}
       {phase === 'rest' && (
         <div className="rounded-2xl bg-white p-5 text-center dark:bg-[#12221B]">
           <div className="inline-flex items-center gap-1.5 rounded-full bg-[#EEF7F3] px-3 py-1 text-xs font-bold text-[#135D43] dark:bg-[#133529] dark:text-[#6EE7B7]">
@@ -479,7 +467,7 @@ export function CalisthenicsRunner() {
           <div className="mt-4 flex flex-wrap justify-center gap-2">
             <button
               type="button"
-              onClick={() => startCountdown(timerSec + 15)}
+              onClick={() => startWorkoutCountdown(timerSec + 15)}
               className="rounded-xl border border-[#DFE7E2] px-3.5 py-2 text-xs font-semibold dark:border-[#263C33]"
             >
               +15 giây nghỉ
@@ -487,7 +475,7 @@ export function CalisthenicsRunner() {
             <button
               type="button"
               onClick={() => {
-                pauseCountdown();
+                pauseWorkoutCountdown();
                 advanceAfterRest();
               }}
               className="inline-flex items-center gap-1.5 rounded-xl bg-[#135D43] px-5 py-2 text-xs font-bold text-white dark:bg-[#2BB682] dark:text-[#082218]"
@@ -499,7 +487,6 @@ export function CalisthenicsRunner() {
         </div>
       )}
 
-      {/* COMPLETE & SAVE STAGE */}
       {phase === 'complete' && (
         <div className="space-y-4 rounded-2xl bg-white p-5 dark:bg-[#12221B]">
           <div className="flex items-center gap-2 text-base font-bold text-[#135D43] dark:text-[#34D399]">
@@ -533,7 +520,7 @@ export function CalisthenicsRunner() {
                 <button
                   key={opt.key}
                   type="button"
-                  onClick={() => setKneeFeeling(opt.key)}
+                  onClick={() => updateWorkoutSession({ kneeFeeling: opt.key })}
                   className={`rounded-xl border px-3.5 py-2 text-xs font-semibold ${
                     kneeFeeling === opt.key
                       ? opt.key === 'sharp_pain'
@@ -550,9 +537,10 @@ export function CalisthenicsRunner() {
 
           <input
             type="text"
+            aria-label="Ghi chú ngắn buổi tập"
             placeholder="Ghi chú ngắn (VD: Đã chuyển sang chống đẩy mép bàn chắc chắn)..."
             value={sessionNote}
-            onChange={(e) => setSessionNote(e.target.value)}
+            onChange={(e) => updateWorkoutSession({ sessionNote: e.target.value })}
             className="w-full rounded-xl border border-[#DFE7E2] bg-white px-3.5 py-2.5 text-sm dark:border-[#263C33] dark:bg-[#15221C]"
           />
 

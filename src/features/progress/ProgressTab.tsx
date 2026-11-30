@@ -11,6 +11,7 @@ import { useMemo, useState } from 'react';
 import { SectionCard } from '../../components/SectionCard';
 import { diagnoseCrossModuleHealth, diagnoseWeeklyWeighIns } from '../../domain/autoCoach';
 import { formatVnDate } from '../../domain/dateUtils';
+import { parseOptionalWaistInput } from '../../domain/stateHelpers';
 import { buildWeighInMilestones, getPlannedWeightOnDate } from '../../domain/timeline';
 import type { DateKey } from '../../domain/types';
 import { useApp } from '../../state/AppContext';
@@ -32,6 +33,8 @@ export function ProgressTab() {
   const [customWeight, setCustomWeight] = useState('');
   const [customWaist, setCustomWaist] = useState('');
   const [customNote, setCustomNote] = useState('');
+  const [tableError, setTableError] = useState<string | null>(null);
+  const [customFormError, setCustomFormError] = useState<string | null>(null);
 
   const milestones = useMemo(
     () => buildWeighInMilestones(state.profile, state.campaign),
@@ -85,14 +88,26 @@ export function ProgressTab() {
   }, [milestones, state.weighIns, state.profile, state.campaign, diagByDate]);
 
   const handleInlineWeightChange = (
+    input: HTMLInputElement,
     date: DateKey,
-    rawWeight: string,
+    existingWeight?: number,
     existingWaist?: number,
     existingNote?: string,
     isMilestone?: boolean
   ) => {
-    const val = parseFloat(rawWeight.replace(',', '.'));
-    if (!Number.isFinite(val) || val < 30 || val > 300) return;
+    const trimmed = input.value.trim();
+    if (!trimmed) {
+      input.value = existingWeight !== undefined ? String(existingWeight) : '';
+      setTableError(null);
+      return;
+    }
+    const val = parseFloat(trimmed.replace(',', '.'));
+    if (!Number.isFinite(val) || val < 30 || val > 300) {
+      input.value = existingWeight !== undefined ? String(existingWeight) : '';
+      setTableError('Cân nặng hợp lệ nằm trong khoảng 30 – 300 kg.');
+      return;
+    }
+    setTableError(null);
     upsertWeighIn({
       date,
       weightKg: val,
@@ -103,20 +118,24 @@ export function ProgressTab() {
   };
 
   const handleInlineWaistChange = (
+    input: HTMLInputElement,
     date: DateKey,
-    rawWaist: string,
     existingWeight?: number,
-    plannedFallback?: number,
+    existingWaist?: number,
     existingNote?: string,
     isMilestone?: boolean
   ) => {
-    const val = parseFloat(rawWaist.replace(',', '.'));
-    if (!existingWeight && !plannedFallback) return;
-    if (!Number.isFinite(val) || val < 40 || val > 220) return;
+    const parsed = parseOptionalWaistInput(input.value, existingWeight);
+    if (!parsed.ok) {
+      input.value = existingWaist !== undefined ? String(existingWaist) : '';
+      setTableError(parsed.error);
+      return;
+    }
+    setTableError(null);
     upsertWeighIn({
       date,
-      weightKg: existingWeight ?? plannedFallback!,
-      waistCm: val,
+      weightKg: existingWeight!,
+      waistCm: parsed.value,
       note: existingNote,
       isMilestone,
     });
@@ -124,12 +143,24 @@ export function ProgressTab() {
 
   const handleAddCustomWeighIn = () => {
     const w = parseFloat(customWeight.replace(',', '.'));
-    if (!customDate || !Number.isFinite(w) || w < 30 || w > 300) return;
-    const waist = parseFloat(customWaist.replace(',', '.'));
+    if (!customDate) {
+      setCustomFormError('Vui lòng chọn ngày cân.');
+      return;
+    }
+    if (!Number.isFinite(w) || w < 30 || w > 300) {
+      setCustomFormError('Vui lòng nhập cân nặng hợp lệ từ 30 đến 300 kg.');
+      return;
+    }
+    const waistRes = parseOptionalWaistInput(customWaist, w);
+    if (!waistRes.ok) {
+      setCustomFormError(waistRes.error);
+      return;
+    }
+    setCustomFormError(null);
     upsertWeighIn({
       date: customDate,
       weightKg: w,
-      waistCm: Number.isFinite(waist) && waist >= 40 ? waist : undefined,
+      waistCm: waistRes.value,
       note: customNote.trim() || undefined,
       isMilestone: false,
     });
@@ -288,6 +319,11 @@ export function ProgressTab() {
                 />
               </label>
             </div>
+            {customFormError && (
+              <div className="mt-2.5 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs text-[#991B1B] dark:border-[#5C2024] dark:bg-[#2A1315] dark:text-[#FCA5A5]">
+                {customFormError}
+              </div>
+            )}
             <div className="mt-3 flex gap-2">
               <button
                 type="button"
@@ -298,12 +334,24 @@ export function ProgressTab() {
               </button>
               <button
                 type="button"
-                onClick={() => setShowCustomForm(false)}
+                onClick={() => {
+                  setCustomFormError(null);
+                  setShowCustomForm(false);
+                }}
                 className="rounded-xl border border-[#B7DFCE] px-3 py-2 text-xs font-medium"
               >
                 Đóng
               </button>
             </div>
+          </div>
+        )}
+
+        {tableError && (
+          <div className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs text-[#991B1B] dark:border-[#5C2024] dark:bg-[#2A1315] dark:text-[#FCA5A5]">
+            <span>{tableError}</span>
+            <button type="button" onClick={() => setTableError(null)} className="underline">
+              Ẩn
+            </button>
           </div>
         )}
 
@@ -354,8 +402,9 @@ export function ProgressTab() {
                         placeholder={row.date === state.campaign.startDate ? String(state.profile.startWeightKg) : '—'}
                         onBlur={(e) =>
                           handleInlineWeightChange(
+                            e.currentTarget,
                             row.date,
-                            e.target.value,
+                            row.entry?.weightKg,
                             row.entry?.waistCm,
                             row.entry?.note,
                             row.isMilestone
@@ -375,15 +424,22 @@ export function ProgressTab() {
                         step={0.5}
                         min={40}
                         max={220}
+                        disabled={!row.entry}
                         key={`${row.date}-waist-${row.entry?.waistCm ?? 'empty'}`}
                         defaultValue={row.entry?.waistCm ?? ''}
-                        placeholder={row.recommendWaist ? 'Đo cm' : '—'}
+                        placeholder={
+                          !row.entry
+                            ? 'Nhập cân trước'
+                            : row.recommendWaist
+                              ? 'Đo cm'
+                              : '—'
+                        }
                         onBlur={(e) =>
                           handleInlineWaistChange(
+                            e.currentTarget,
                             row.date,
-                            e.target.value,
                             row.entry?.weightKg,
-                            row.plannedWeightKg,
+                            row.entry?.waistCm,
                             row.entry?.note,
                             row.isMilestone
                           )
@@ -393,7 +449,7 @@ export function ProgressTab() {
                             (e.target as HTMLInputElement).blur();
                           }
                         }}
-                        className="tabular-nums w-20 rounded-lg border border-[#DFE7E2] bg-white px-2 py-1.5 text-xs dark:border-[#263C33] dark:bg-[#15221C]"
+                        className="tabular-nums w-24 rounded-lg border border-[#DFE7E2] bg-white px-2 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-55 dark:border-[#263C33] dark:bg-[#15221C]"
                       />
                     </td>
                     <td className="px-2 py-2.5">

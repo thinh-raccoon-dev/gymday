@@ -26,7 +26,7 @@ export function createDemoState(theme: 'light' | 'dark' = 'light'): AppState {
     else if (headacheDays.has(date)) bodyStatus = 'headache_mild';
     else if (isFail) bodyStatus = 'tired_rest';
 
-    const waterMl = isFail ? 1750 : isNear ? 2750 : i % 3 === 0 ? 3500 : 3250;
+    const waterMl = isFail ? 1750 : isNear ? 3250 : i % 3 === 0 ? 3500 : 3250;
     const spend = isFail ? 105000 : isNear ? 92000 : 76000 + ((i * 3000) % 13000);
     const exerciseMin = isFail ? 0 : weekend ? 35 : i < 14 ? 15 : 20;
 

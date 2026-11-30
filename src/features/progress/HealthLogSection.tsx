@@ -1,5 +1,5 @@
 import { HeartPulse, Plus, ShieldAlert, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { SectionCard } from '../../components/SectionCard';
 import { formatVnDate } from '../../domain/dateUtils';
 import type { HealthLogEntry } from '../../domain/types';
@@ -59,14 +59,42 @@ export function HealthLogSection() {
   };
 
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setShowAdd(false);
+    setEditingId(null);
+    setDate(todayKey);
+    setFormError(null);
+  }, [todayKey, state.isDemoData]);
 
   const handleSave = () => {
+    const sysRaw = systolic.trim();
+    const diaRaw = diastolic.trim();
+    if ((sysRaw && !diaRaw) || (!sysRaw && diaRaw)) {
+      setFormError('Vui lòng nhập đủ cả Huyết áp tâm thu và tâm trương (hoặc để trống cả hai).');
+      return;
+    }
+    let parsedSys: number | undefined;
+    let parsedDia: number | undefined;
+    if (sysRaw && diaRaw) {
+      const s = Math.round(Number(sysRaw));
+      const d = Math.round(Number(diaRaw));
+      if (!Number.isFinite(s) || !Number.isFinite(d) || s < 60 || s > 260 || d < 40 || d > 160 || d >= s) {
+        setFormError('Huyết áp hợp lệ: tâm thu 60–260 mmHg, tâm trương 40–160 mmHg (và thấp hơn tâm thu).');
+        return;
+      }
+      parsedSys = s;
+      parsedDia = d;
+    }
+
+    setFormError(null);
     const entry: HealthLogEntry = {
       id: editingId ?? `hl-${Date.now()}`,
       label: label.trim() || 'Lần đo sức khỏe',
       date: date || todayKey,
-      systolic: systolic ? Math.round(Number(systolic)) : undefined,
-      diastolic: diastolic ? Math.round(Number(diastolic)) : undefined,
+      systolic: parsedSys,
+      diastolic: parsedDia,
       kneeFatigue: Math.min(10, Math.max(1, kneeFatigue)),
       headachePerWeek: Math.max(0, headachePerWeek),
       note: note.trim() || undefined,
@@ -280,6 +308,11 @@ export function HealthLogSection() {
               />
             </label>
           </div>
+          {formError && (
+            <div className="mt-3 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs text-[#991B1B] dark:border-[#5C2024] dark:bg-[#2A1315] dark:text-[#FCA5A5]">
+              {formError}
+            </div>
+          )}
           <div className="mt-3 flex gap-2">
             <button
               type="button"
@@ -290,7 +323,10 @@ export function HealthLogSection() {
             </button>
             <button
               type="button"
-              onClick={() => setShowAdd(false)}
+              onClick={() => {
+                setFormError(null);
+                setShowAdd(false);
+              }}
               className="rounded-xl border border-[#B7DFCE] px-3.5 py-2 text-xs font-medium"
             >
               Hủy

@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight, Star } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { SectionCard } from '../../components/SectionCard';
 import { formatVnDate, getMonthDays, parseDateKey } from '../../domain/dateUtils';
 import { getCampaignDays, getSpecialMarkers, scoreDailyLog } from '../../domain/timeline';
@@ -30,6 +30,11 @@ export function HeatmapCard({ onPickDate }: { onPickDate?: () => void }) {
     year: initialMonth.getFullYear(),
     month0: initialMonth.getMonth(),
   });
+
+  useEffect(() => {
+    const dt = parseDateKey(todayKey);
+    setMonthCursor({ year: dt.getFullYear(), month0: dt.getMonth() });
+  }, [todayKey, state.isDemoData]);
 
   const campaignDays = useMemo(() => getCampaignDays(state.campaign), [state.campaign]);
   const markers = useMemo(() => getSpecialMarkers(state.campaign), [state.campaign]);

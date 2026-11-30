@@ -7,7 +7,7 @@ import {
   SlidersHorizontal,
   Sparkles,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { SectionCard } from '../../components/SectionCard';
 import {
   formatVnd,
@@ -48,6 +48,10 @@ export function MealsTab() {
   const [activeWeekday, setActiveWeekday] = useState<WeekdayKey>(todayWeekday);
   const [includeLateSnack, setIncludeLateSnack] = useState(false);
   const [showWeekOverview, setShowWeekOverview] = useState(false);
+
+  useEffect(() => {
+    setActiveWeekday(todayWeekday);
+  }, [todayWeekday, state.isDemoData]);
 
   const evaluation = evaluateDayMenu(
     activeWeekday,
