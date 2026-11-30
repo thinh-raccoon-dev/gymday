@@ -20,6 +20,7 @@ import {
   DEMO_REFERENCE_DATE,
   loadStateFromStorage,
   parseBackupJson,
+  requestPersistentStorage,
   saveStateToStorage,
   STORAGE_KEY,
 } from '../domain/storage';
@@ -108,6 +109,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
   const [activeTab, setActiveTab] = useState<TabKey>('dashboard');
   const [isSettingsOpen, setSettingsOpen] = useState(false);
+
+  // Request persistent storage on mobile/desktop browsers so localStorage resists low-disk eviction
+  useEffect(() => {
+    void requestPersistentStorage();
+  }, []);
 
   // Persist to localStorage & sync html dark class
   useEffect(() => {
