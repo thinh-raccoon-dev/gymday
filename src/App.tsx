@@ -1,5 +1,6 @@
 import { AppShell } from './components/AppShell';
 import { DashboardTab } from './features/dashboard/DashboardTab';
+import { GroceryTab } from './features/grocery/GroceryTab';
 import { MealsTab } from './features/meals/MealsTab';
 import { ProgressTab } from './features/progress/ProgressTab';
 import { SettingsModal } from './features/settings/SettingsModal';
@@ -13,9 +14,10 @@ function MainTabs() {
       {activeTab === 'dashboard' && <DashboardTab />}
       {activeTab === 'progress' && <ProgressTab />}
       {activeTab === 'meals' && <MealsTab />}
-      {activeTab !== 'dashboard' && activeTab !== 'progress' && activeTab !== 'meals' && (
+      {activeTab === 'grocery' && <GroceryTab />}
+      {activeTab === 'workout' && (
         <div className="rounded-2xl border border-[#DFE7E2] bg-white p-6 dark:border-[#21352D] dark:bg-[#121E19]">
-          Đang xây dựng module: <strong>{activeTab}</strong>
+          Đang xây dựng module: <strong>workout</strong>
         </div>
       )}
       <SettingsModal />

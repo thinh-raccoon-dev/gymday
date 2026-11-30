@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { computeGrocerySummary, DEFAULT_GROCERY_STATE } from '../../data/groceryDefaults';
 import { diagnoseWeeklyWeighIns } from '../autoCoach';
 import { createDemoState } from '../demoData';
 import { computeMetrics } from '../formulas';
@@ -79,5 +80,12 @@ describe('storage & demoData', () => {
     const weighCsv = exportWeighInsCsv(demo);
     expect(weighCsv.startsWith('\uFEFF')).toBe(true);
     expect(weighCsv).toContain('Ngày,Mốc,Cân nặng thực tế (kg)');
+  });
+
+  it('keeps default no-fridge grocery basket within 90,000 VND/day budget and near 121g protein/day', () => {
+    const summary = computeGrocerySummary(DEFAULT_GROCERY_STATE, 90000);
+    expect(summary.isWithinBudget).toBe(true);
+    expect(summary.dailyAvgVnd).toBeLessThanOrEqual(90000);
+    expect(summary.dailyAvgProteinG).toBeGreaterThanOrEqual(115);
   });
 });
